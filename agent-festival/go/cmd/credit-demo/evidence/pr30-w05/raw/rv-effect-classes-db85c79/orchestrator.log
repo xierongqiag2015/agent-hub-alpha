@@ -1,0 +1,61 @@
+07:12:19.565 INFO  c.o.demo.credit.Main - credit orchestrator on :8195, record at http://credit:8091
+07:13:27.551 INFO  c.o.d.credit.Worker - run R3 leased (epoch 1)
+07:14:00.836 INFO  c.o.d.credit.Worker - run R3 step related: executing
+07:14:01.083 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:14:14.281 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:14:14.301 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:14:14.323 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:14:44.899 INFO  c.o.d.credit.Worker - run R3 step judge: executing
+07:14:44.902 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:15:01.814 INFO  c.o.d.credit.Worker - run R3 step submit: executing
+07:15:06.199 INFO  c.o.d.credit.Worker - run R3 done (skipped [])
+07:15:20.309 WARN  c.o.d.credit.Worker - lease loop: /exec/lease unreachable: HTTP/1.1 header parser received no bytes
+07:15:30.377 INFO  c.o.d.credit.Worker - run R4 leased (epoch 1)
+07:16:02.886 INFO  c.o.d.credit.Worker - run R4 step related: executing
+07:16:02.888 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:16:05.818 WARN  llm - Model call will retry. {retry_count=1, max_retries=2, category=TEMPORARY, exception_type=java.io.IOException, delay_ms=497, delay_source=exponential_backoff}
+07:16:18.302 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:16:18.322 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:16:18.343 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:17:00.666 INFO  c.o.d.credit.Worker - run R4 step judge: executing
+07:17:00.667 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:17:13.442 INFO  c.o.demo.credit.Main - credit orchestrator on :8195, record at http://credit:8091
+07:17:33.741 INFO  c.o.d.credit.Worker - run R4 leased (epoch 2)
+07:17:33.992 INFO  c.o.d.credit.Worker - run R4 step related: reused recorded result
+07:17:34.019 INFO  c.o.d.credit.Worker - run R4 step judge: reused recorded result
+07:17:34.141 INFO  c.o.d.credit.Worker - run R4 step submit: executing
+07:17:34.176 ERROR c.o.d.credit.Worker - run R4 failed
+com.openjiuwen.agents.orchestration.BlueprintException: blueprint id=team-graph step id=submit failed: /exec/effect -> 400 INVALID_REQUEST dispatch rejected: ledger append failed: read /data/runs/R4/adopt.jsonl: is a directory
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.awaitStepResult(BlueprintScheduler.java:253)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.collectOneResult(BlueprintScheduler.java:226)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.collectResults(BlueprintScheduler.java:212)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.runLayer(BlueprintScheduler.java:139)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.execute(BlueprintScheduler.java:113)
+	at com.openjiuwen.demo.credit.Worker.execute(Worker.java:124)
+	at com.openjiuwen.demo.credit.Worker.run(Worker.java:70)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+07:17:45.641 WARN  c.o.d.credit.Worker - lease loop: /exec/lease unreachable: HTTP/1.1 header parser received no bytes
+07:18:03.914 INFO  c.o.d.credit.Worker - run R5 leased (epoch 1)
+07:18:41.685 INFO  c.o.d.credit.Worker - run R5 step related: executing
+07:18:41.827 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:18:58.041 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:18:58.055 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:18:58.071 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:19:26.940 INFO  c.o.d.credit.Worker - run R5 step judge: executing
+07:19:26.942 WARN  llm - Legacy ModelClientConfig.timeout is deprecated and now only overrides the response-header wait window; migrate to connectTimeoutSeconds and streamIdleSeconds
+07:19:49.473 INFO  c.o.demo.credit.Main - credit orchestrator on :8195, record at http://credit:8091
+07:19:54.885 INFO  c.o.d.credit.Worker - run R5 leased (epoch 2)
+07:19:55.165 INFO  c.o.d.credit.Worker - run R5 step related: reused recorded result
+07:19:55.199 INFO  c.o.d.credit.Worker - run R5 step judge: reused recorded result
+07:19:55.366 INFO  c.o.d.credit.Worker - run R5 step submit: executing
+07:19:55.408 ERROR c.o.d.credit.Worker - run R5 failed
+com.openjiuwen.agents.orchestration.BlueprintException: blueprint id=team-graph step id=submit failed: /exec/effect -> 400 INVALID_REQUEST dispatch rejected: live grant set no longer covers the grants pinned at decision time (revocation check, 14-A4)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.awaitStepResult(BlueprintScheduler.java:253)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.collectOneResult(BlueprintScheduler.java:226)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.collectResults(BlueprintScheduler.java:212)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.runLayer(BlueprintScheduler.java:139)
+	at com.openjiuwen.agents.orchestration.BlueprintScheduler.execute(BlueprintScheduler.java:113)
+	at com.openjiuwen.demo.credit.Worker.execute(Worker.java:124)
+	at com.openjiuwen.demo.credit.Worker.run(Worker.java:70)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+07:20:06.113 WARN  c.o.d.credit.Worker - lease loop: /exec/lease unreachable: HTTP/1.1 header parser received no bytes

@@ -64,6 +64,12 @@ at the transport by its JSON-RPC id (= request_id).
                package lacks credit.apply / execute (W05_REVOKED_OVERLAY) and resume T:
                the dispatch is refused, the ledger stays adopted, no application, no
                new Agent Bus send; H's report and receipt read back unchanged.
+  rv-effect-classes
+               #27 / PR #70: at /exec/effect, an authorized dispatch, a dispatch whose
+               ledger append fails (the run's adopt.jsonl replaced by a same-name
+               directory, then restored) and a dispatch refused by the revoked hold;
+               immediate response, node and run, ledger, receipt, sends, and the
+               state after credit reloads.
 
 The script records what happened and evaluates checks; it does not stop at
 the first unexpected result, so a deviation is kept as evidence. Evidence
@@ -1098,12 +1104,179 @@ def rv_effect_revoke(evidence):
     evidence["snapshots"] = kept
 
 
+def rv_effect_classes(evidence):
+    """#27 / PR #70: at the same formal entry (/exec/effect), compare an authorized dispatch (A), a dispatch
+    whose ledger append fails (C) and a dispatch refused by a revoked credit.apply hold (B). For each: the
+    immediate response, the submit node and run, the ledger and audit reason, the bank receipt, the Agent
+    Bus sends, and the state after credit reloads its persisted data."""
+    import demo
+    demo.BUS = True
+    overlays = [a for f in os.environ["W05_COMPOSE_FILES"].split(":") for a in ("-f", f)]
+    team = sb.TEAM + [{"id": "submit", "expert": "credit-submitter", "role": "提交", "task": "判断为授予时提交模拟授信申请",
+                       "depends_on": ["judge", "report"], "run_if": {"step": "judge", "contains": "DECISION=GRANT"}}]
+    marks = {}
+
+    def mark(name):
+        marks[name] = time.time()
+
+    def view(run_id):
+        graph, _ = sb.request(f"/api/graph?run={run_id}")
+        node = next((n for n in graph["nodes"] if n["id"] == "submit"), {})
+        rec = sb.read_run(run_id)
+        st = rec["steps"].get("submit") or {}
+        return {"run_status": rec["status"], "final_output": rec.get("final_output"), "reconciliation": rec.get("reconciliation"),
+                "blocked": rec.get("blocked"), "graph_run": graph["run"].get("status"),
+                "graph_submit_status": node.get("status"), "graph_submit_activity": node.get("activity"),
+                "record_submit_status": st.get("status"), "record_submit_activity": st.get("activity")}
+
+    def freeze(label):
+        """Run until the judgment is adopted and the report node is out at the remote writer, then stop the orchestrator."""
+        run_id, plan_id = new_run_with(label, team)
+        state = {"frozen": False}
+        deadline = time.monotonic() + 900
+        while not state["frozen"] and time.monotonic() < deadline:
+            graph, _ = sb.request(f"/api/graph?run={run_id}")
+            evidence["snapshots"].append({"at": time.time(), "graph": graph})
+            nodes = {n["id"]: n.get("status") for n in graph["nodes"]}
+            if nodes.get("judge") == "done" and nodes.get("report") in ("running", "waiting"):
+                sb.docker("orchestrator", "stop")
+                state.update(frozen=True, at=time.time(), nodes=nodes)
+            elif graph["run"]["status"] in ("done", "failed", "waiting", "blocked"):
+                break
+            else:
+                time.sleep(0.3)
+        return run_id, plan_id, state
+
+    def resume_to_end(run_id, label):
+        sb.docker("orchestrator", "start")
+        wait_healthy("orchestrator")
+        graph = sb.wait_run(run_id, evidence, timeout=900)
+        if graph["run"]["status"] == "waiting":
+            resume_once(run_id, evidence, label)
+            graph = sb.wait_run(run_id, evidence, timeout=900)
+        time.sleep(10)
+        return graph
+
+    def reload_credit():
+        sb.docker("credit", "restart")
+        wait_healthy("credit")
+        time.sleep(3)
+
+    groups = {}
+
+    # A: authorized dispatch, holds intact, to the simulated bank receipt
+    mark("a_start")
+    a_id, a_plan = new_run_with("rv-class-authorized", team)
+    sb.wait_run(a_id, evidence, timeout=900)
+    time.sleep(10)
+    mark("a_done")
+    groups["A_authorized"] = {"run_id": a_id, "plan_id": a_plan, "record": run_record(a_id), "view": view(a_id)}
+    reload_credit()
+    groups["A_authorized"]["view_after_reload"] = view(a_id)
+    groups["A_authorized"]["record_after_reload"] = run_record(a_id)
+    mark("a_reloaded")
+
+    # C: the ledger append fails at dispatch. The run's ledger file is moved aside and a directory of the
+    # same name takes its place, so the append's read of the file fails; the machine stays loaded in
+    # memory. The same placeholder technique as the repository's storage-failure fault script.
+    mark("c_start")
+    c_id, c_plan, c_freeze = freeze("rv-class-ledger-fail")
+    mark("c_frozen")
+    ledger = f"/data/runs/{c_id}/adopt.jsonl"
+    groups["C_ledger_fail"] = {"run_id": c_id, "plan_id": c_plan, "freeze": c_freeze, "at_freeze": run_record(c_id)}
+    sb.docker("credit", "exec", "sh", "-c", f"mv {ledger} {ledger}.w05-moved && mkdir {ledger}")
+    mark("c_injected")
+    resume_to_end(c_id, "resume-ledger-fail")
+    mark("c_settled")
+    groups["C_ledger_fail"]["view"] = view(c_id)
+    groups["C_ledger_fail"]["state_record"] = {k: v for k, v in run_record(c_id).items() if k != "ledger"}
+    groups["C_ledger_fail"]["ledger_during_fault"] = [json.loads(line) for line in (data_file(f"{ledger}.w05-moved") or "").splitlines() if line.strip()]
+    sb.docker("credit", "exec", "sh", "-c", f"rmdir {ledger} && mv {ledger}.w05-moved {ledger}")
+    mark("c_repaired")
+    reload_credit()
+    mark("c_reloaded")
+    groups["C_ledger_fail"]["record_after_reload"] = run_record(c_id)
+    groups["C_ledger_fail"]["view_after_reload"] = view(c_id)
+    groups["C_ledger_fail"]["resume_after_reload"] = api_resume(c_id)
+    time.sleep(5)
+    groups["C_ledger_fail"]["view_after_resume_attempt"] = view(c_id)
+    mark("c_done")
+
+    # B: revoked credit.apply hold (credit restarts from the revoked build), as in rv-effect-revoke
+    mark("b_start")
+    b_id, b_plan, b_freeze = freeze("rv-class-revoked")
+    mark("b_frozen")
+    groups["B_revoked"] = {"run_id": b_id, "plan_id": b_plan, "freeze": b_freeze, "at_freeze": run_record(b_id)}
+    demo.compose(*overlays, "-f", os.environ["W05_REVOKED_OVERLAY"], "up", "-d", "--no-deps", "--no-build", "--wait", "credit")
+    mark("b_revoked")
+    evidence["credit_image_revoked"] = sb.docker("credit", "inspect", "--format", "{{.Image}}").strip()
+    resume_to_end(b_id, "resume-revoked")
+    mark("b_settled")
+    groups["B_revoked"]["record"] = run_record(b_id)
+    groups["B_revoked"]["view"] = view(b_id)
+    reload_credit()
+    groups["B_revoked"]["view_after_reload"] = view(b_id)
+    groups["B_revoked"]["resume_after_refusal"] = api_resume(b_id)
+    mark("b_done")
+    evidence["groups"] = groups
+    evidence["marks"] = marks
+
+    all_events = [json.loads(line) for line in sb.docker("fault-proxy", "exec", "cat", "/tmp/bus-fault-events.jsonl").splitlines() if line.strip()]
+    audit = gateway_audit()
+    windows = {}
+    for name, lo, hi in (("A", "a_start", "a_done"), ("C-until-freeze", "c_start", "c_frozen"), ("C-after-injection", "c_injected", "c_done"),
+                         ("B-until-freeze", "b_start", "b_frozen"), ("B-after-revocation", "b_revoked", "b_done")):
+        a, b = marks[lo], marks[hi]
+        windows[name] = {"from": a, "to": b,
+                         "transport_send": sum(e["method"] == "SendMessage" for e in all_events if a <= e["at"] < b),
+                         "transport_query": sum(e["method"] == "GetTask" for e in all_events if a <= e["at"] < b),
+                         "gateway_audit_send": sum(m == "SendMessage" for t, m, _ in audit if a <= t < b)}
+    evidence["windows"] = windows
+
+    def outcomes(rec):
+        return [(e["event"], e["outcome"], e["detail"]) for e in rec["ledger"]]
+
+    ga, gc, gb = groups["A_authorized"], groups["C_ledger_fail"], groups["B_revoked"]
+    evidence["checks"] = {
+        "A_receipt": ga["record"]["receipt"],
+        "A_ledger": outcomes(ga["record"]),
+        "A_submit": [ga["view"]["graph_submit_status"], ga["view"]["record_submit_status"], ga["view_after_reload"]["graph_submit_status"]],
+        "C_frozen_after_adoption": gc["freeze"].get("frozen") and outcomes(gc["at_freeze"])[:1] == [("adoption", "adopted", "adopted by the gate")],
+        "C_immediate_response": gc["view"]["final_output"],
+        "C_submit": [gc["view"]["graph_submit_status"], gc["view"]["graph_submit_activity"], gc["view"]["record_submit_status"]],
+        "C_ledger_during_fault": [((e.get("outcome") or {}).get("status")) for e in gc["ledger_during_fault"]],
+        "C_dispatch_recorded_in_state": gc["state_record"]["replay_ops"],
+        "C_no_receipt": not gc["state_record"]["receipt"],
+        "C_after_reload": {k: gc["view_after_reload"][k] for k in ("run_status", "graph_submit_status", "graph_submit_activity", "reconciliation", "blocked")},
+        "C_ledger_after_reload": outcomes(gc["record_after_reload"]),
+        "C_resume_after_reload": gc["resume_after_reload"],
+        "B_immediate_response": gb["view"]["final_output"],
+        "B_submit": [gb["view"]["graph_submit_status"], gb["view"]["graph_submit_activity"], gb["view"]["record_submit_status"]],
+        "B_ledger": outcomes(gb["record"]),
+        "B_no_receipt": not gb["record"]["receipt"],
+        "B_after_reload": {k: gb["view_after_reload"][k] for k in ("run_status", "graph_submit_status", "graph_submit_activity", "reconciliation")},
+        "sends_after_C_injection": windows["C-after-injection"]["transport_send"],
+        "sends_after_B_revocation": windows["B-after-revocation"]["transport_send"],
+        "gateway_audit_sends_after_C_injection": windows["C-after-injection"]["gateway_audit_send"],
+        "gateway_audit_sends_after_B_revocation": windows["B-after-revocation"]["gateway_audit_send"],
+        "C_and_B_shown_alike": (gc["view"]["graph_submit_status"], gc["view"]["graph_submit_activity"])
+                               == (gb["view"]["graph_submit_status"], gb["view"]["graph_submit_activity"]),
+    }
+    kept, last = [], None
+    for s in evidence["snapshots"]:
+        sig = (s["graph"]["run"]["status"], [(n["id"], n.get("status")) for n in s["graph"]["nodes"]])
+        if sig != last:
+            kept.append(s)
+            last = sig
+    evidence["snapshots"] = kept
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenario", choices=["go-kill", "two-clients", "storage-failure-traced", "ra-completed-then-unknown", "ra-unknown-at-report",
                                              "rc-resume-storage-failure", "rb-send-reply-lost", "rb-resume-reply-lost",
                                              "rb-send-reply-lost-restart", "adopt-snapshot-fail", "history-read-no-lease",
-                                             "selection-incompatible", "rq-accepted-no-final", "rv-effect-revoke"])
+                                             "selection-incompatible", "rq-accepted-no-final", "rv-effect-revoke", "rv-effect-classes"])
     parser.add_argument("--resume", choices=["api", "external"], default="api",
                         help="api: resume through /api/resume (the plugin's endpoint); external: wait for an operator in the plugin")
     args = parser.parse_args()
@@ -1121,7 +1294,8 @@ def main():
          "rb-send-reply-lost": rb_send_reply_lost, "rb-resume-reply-lost": rb_resume_reply_lost,
          "rb-send-reply-lost-restart": rb_send_reply_lost_restart, "adopt-snapshot-fail": adopt_snapshot_fail,
          "history-read-no-lease": history_read_no_lease, "selection-incompatible": selection_incompatible,
-         "rq-accepted-no-final": rq_accepted_no_final, "rv-effect-revoke": rv_effect_revoke}[args.scenario](evidence)
+         "rq-accepted-no-final": rq_accepted_no_final, "rv-effect-revoke": rv_effect_revoke,
+         "rv-effect-classes": rv_effect_classes}[args.scenario](evidence)
     finally:
         evidence["finished_at"] = time.time()
         target.write_text(json.dumps(sb.redact(evidence), ensure_ascii=False, indent=2) + "\n")

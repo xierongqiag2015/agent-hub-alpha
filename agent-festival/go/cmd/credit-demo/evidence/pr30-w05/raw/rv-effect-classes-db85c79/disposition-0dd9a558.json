@@ -1,0 +1,15 @@
+{
+  "at": "2026-12-03T07:17:46Z",
+  "pre_state": "reconciliation-0dd9a558ed8a6d10de82ded5c9ccd7a94bfda682a1365841acf0e2f1b3b710dd.json",
+  "records": [
+    {
+      "run": "R4",
+      "from": "failed",
+      "to": "failed",
+      "cause": "LEDGER_SNAPSHOT_MISMATCH",
+      "note": "采纳账本与快照操作序列不一致",
+      "source": "runs/R4/adopt.jsonl",
+      "disposition": "FLAGGED"
+    }
+  ]
+}
